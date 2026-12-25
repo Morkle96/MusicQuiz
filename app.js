@@ -2,6 +2,7 @@
   "use strict";
 
   const STORAGE = { game: "musicQuiz.game.v2", quiz: "musicQuiz.customQuiz.v2" };
+  const LIMITS = { categories: { min: 1, max: 6 }, questions: { min: 1, max: 8 } };
   const $ = (id) => document.getElementById(id);
   const listen = (id, eventName, handler) => {
     const element = $(id);
@@ -29,6 +30,7 @@
   let segmentEnd = null;
   let pendingPresentation = null;
   let pendingAwards = [];
+  let storedQuizProblem = null;
 
   window.onYouTubeIframeAPIReady = () => {
     apiReady = true;
@@ -86,35 +88,56 @@
       hiddenVideo: typeof q.hiddenVideo === "boolean" ? q.hiddenVideo : String(q.category) === "Who's Singing?"
     }));
     normalized.categories = [...new Set([
-      ...(Array.isArray(normalized.categories) ? normalized.categories.map(String) : []),
+      ...(Array.isArray(normalized.categories) ? normalized.categories.map((category) => String(category).trim()) : []),
       ...normalized.questions.map((q) => q.category)
     ])].filter(Boolean);
     return normalized;
   }
 
-  function validateQuiz(data) {
-    if (!data || typeof data !== "object") return "The file does not contain a quiz object.";
-    if (typeof data.title !== "string" || !data.title.trim()) return "The quiz needs a title.";
-    if (!Array.isArray(data.questions) || !data.questions.length) return "The quiz needs at least one question.";
-    const categories = Array.isArray(data.categories) ? data.categories.map(String) : [...new Set(data.questions.map((q) => String(q?.category || "")))];
-    if (categories.length !== 5 || new Set(categories).size !== 5) return "The quiz must contain exactly 5 unique categories.";
-    if (data.questions.length !== 20) return "The quiz must contain exactly 4 questions in each of its 5 categories.";
-    if (categories.some((category) => data.questions.filter((q) => String(q?.category) === category).length !== 4)) return "Every category must contain exactly 4 questions.";
+  const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  const categoryIndexes = (data, category) => data.questions.map((q, index) => q.category === category ? index : -1).filter((index) => index >= 0);
+
+  // Returns null for a valid quiz, otherwise { message, index } where index points at the faulty question, if any.
+  function findQuizProblem(data) {
+    const problem = (message, index = null) => ({ message, index });
+    if (!data || typeof data !== "object") return problem("The file does not contain a quiz object.");
+    if (typeof data.title !== "string" || !data.title.trim()) return problem("The quiz needs a title.");
+    if (!Array.isArray(data.questions) || !data.questions.length) return problem("The quiz needs at least one question.");
+    const badIndex = data.questions.findIndex((q) => !q || typeof q !== "object" || !String(q.category ?? "").trim());
+    if (badIndex >= 0) return problem(`Question ${badIndex + 1} needs a category.`, badIndex);
+    const questionCategories = data.questions.map((q) => String(q.category).trim());
+    const categories = Array.isArray(data.categories) ? data.categories.map((category) => String(category ?? "").trim()) : [...new Set(questionCategories)];
+    const { min, max } = LIMITS.categories;
+    if (categories.length < min || categories.length > max) return problem(`The quiz must have between ${min} and ${max} categories (it has ${categories.length}).`);
+    if (categories.some((category) => !category)) return problem("Every category needs a name.");
+    if (new Set(categories).size !== categories.length) return problem("Category names must be unique.");
+    const unlisted = questionCategories.findIndex((category) => !categories.includes(category));
+    if (unlisted >= 0) return problem(`Question ${unlisted + 1} belongs to "${questionCategories[unlisted]}", which is not in the category list.`, unlisted);
+    for (const category of categories) {
+      const count = questionCategories.filter((item) => item === category).length;
+      if (count < LIMITS.questions.min || count > LIMITS.questions.max) return problem(`"${category}" must have between ${LIMITS.questions.min} and ${LIMITS.questions.max} questions (it has ${count}).`);
+    }
     for (let i = 0; i < data.questions.length; i += 1) {
       const q = data.questions[i];
-      if (!q || typeof q !== "object" || !String(q.category || "").trim()) return `Question ${i + 1} needs a category.`;
-      if ((typeof q.points !== "string" && typeof q.points !== "number") || !String(q.points).trim()) return `Question ${i + 1} needs a quiz title.`;
+      const label = `"${questionCategories[i]}", question ${questionCategories.slice(0, i + 1).filter((item) => item === questionCategories[i]).length},`;
+      if ((typeof q.points !== "string" && typeof q.points !== "number") || !String(q.points).trim()) return problem(`${label} needs a quiz title.`, i);
       const start = parseTimestamp(q.start), stop = parseTimestamp(q.stop);
-      if (!Number.isFinite(start) || !Number.isFinite(stop) || stop <= start) return `Question ${i + 1} needs a valid stop time after its start time.`;
-      if (!Number.isFinite(parseTimestamp(q.revealStart ?? q.stop))) return `Question ${i + 1} needs a valid reveal start time.`;
-      if (q.youtube && !extractYouTubeId(q.youtube)) return `Question ${i + 1} has an invalid YouTube URL.`;
+      if (!Number.isFinite(start) || !Number.isFinite(stop) || stop <= start) return problem(`${label} needs a valid stop time after its start time.`, i);
+      if (!Number.isFinite(parseTimestamp(q.revealStart ?? q.stop))) return problem(`${label} needs a valid reveal start time.`, i);
+      if (q.youtube && !extractYouTubeId(q.youtube)) return problem(`${label} has an invalid YouTube URL.`, i);
     }
     return null;
   }
 
+  function validateQuiz(data) { return findQuizProblem(data)?.message ?? null; }
+
   function loadCustomQuiz() {
-    try { const value = JSON.parse(localStorage.getItem(STORAGE.quiz)); return validateQuiz(value) ? null : normalizeQuiz(value); }
-    catch { return null; }
+    try {
+      const stored = localStorage.getItem(STORAGE.quiz);
+      if (stored === null) return null;
+      const value = JSON.parse(stored); storedQuizProblem = validateQuiz(value);
+      return storedQuizProblem ? null : normalizeQuiz(value);
+    } catch { storedQuizProblem = "It could not be read."; return null; }
   }
 
   async function fetchQuizJson(url) {
@@ -180,7 +203,7 @@
   function render() {
     document.title = quiz.title;
     $("quizTitle").textContent = quiz.title;
-    $("quizSubtitle").textContent = `${quiz.categories.length} categories · ${quiz.questions.length} questions`;
+    $("quizSubtitle").textContent = `${plural(quiz.categories.length, "category", "categories")} · ${plural(quiz.questions.length, "question")}`;
     renderTeams(); renderBoard();
   }
 
@@ -196,17 +219,27 @@
 
   function renderBoard() {
     const board = $("board"); board.replaceChildren();
-    board.style.setProperty("--columns", quiz.categories.length);
-    quiz.categories.forEach((category) => { const header = document.createElement("div"); header.className = "category-header"; header.textContent = category; board.append(header); });
-    for (let questionNumber = 0; questionNumber < 4; questionNumber += 1) quiz.categories.forEach((category) => {
-      const categoryIndexes = quiz.questions.map((q, index) => q.category === category ? index : -1).filter((index) => index >= 0);
-      const index = categoryIndexes[questionNumber];
-      if (!Number.isInteger(index)) { const gap = document.createElement("div"); gap.className = "tile gap"; board.append(gap); return; }
+    const columns = quiz.categories.map((category) => categoryIndexes(quiz, category));
+    const rows = Math.max(...columns.map((indexes) => indexes.length));
+    board.style.setProperty("--columns", columns.length);
+    board.style.setProperty("--rows", rows);
+    board.parentElement.style.setProperty("--columns", columns.length);
+    const place = (node, column, row) => { node.style.gridColumn = column + 1; node.style.gridRow = row; board.append(node); };
+    quiz.categories.forEach((category, column) => { const header = document.createElement("div"); header.className = "category-header"; header.textContent = category; place(header, column, 1); });
+    for (let questionNumber = 0; questionNumber < rows; questionNumber += 1) quiz.categories.forEach((category, column) => {
+      const index = columns[column][questionNumber];
+      if (index === undefined) return;
       const quizTitle = quiz.questions[index].points;
       const button = document.createElement("button"); const completed = game.completed.includes(index);
       button.type = "button"; button.className = "tile"; button.disabled = completed;
       button.textContent = completed ? "✓" : quizTitle; button.setAttribute("aria-label", `${category}, question ${questionNumber + 1}: ${quizTitle}${completed ? ", completed" : ""}`);
-      button.addEventListener("click", () => openQuestion(index)); board.append(button);
+      button.addEventListener("click", () => openQuestion(index)); place(button, column, questionNumber + 2);
+    });
+    // One plain block below each shorter category, so no empty question slots are drawn.
+    columns.forEach((indexes, column) => {
+      if (indexes.length === rows) return;
+      const filler = document.createElement("div"); filler.className = "column-filler"; filler.setAttribute("aria-hidden", "true");
+      place(filler, column, `${indexes.length + 2} / ${rows + 2}`);
     });
   }
 
@@ -400,36 +433,122 @@
     $("editorStatus").textContent = ""; $("editorStatus").classList.remove("error"); updateTimestampReadout(0);
   }
 
+  function makeEditorButton(className, text, label, handler) {
+    const button = document.createElement("button"); button.type = "button"; button.className = className; button.textContent = text;
+    button.setAttribute("aria-label", label); button.title = label; button.addEventListener("click", handler); return button;
+  }
+
+  function setEditorStatus(message, error = false) { $("editorStatus").textContent = message; $("editorStatus").classList.toggle("error", error); }
+
   function renderEditorList() {
-    const list = $("editorQuestionList"); list.replaceChildren(...editorDraft.categories.map((category, categoryIndex) => {
-      const folder = document.createElement("details"); folder.className = "editor-category";
-      const indexes = editorDraft.questions.map((q, index) => q.category === category ? index : -1).filter((index) => index >= 0);
-      folder.open = indexes.includes(editorIndex);
+    const list = $("editorQuestionList"), scrollTop = list.scrollTop;
+    const openCategories = new Set([...list.querySelectorAll("details[open]")].map((folder) => folder.dataset.category));
+    list.replaceChildren(...editorDraft.categories.map((category, categoryIndex) => {
+      const folder = document.createElement("details"); folder.className = "editor-category"; folder.dataset.category = category;
+      const indexes = categoryIndexes(editorDraft, category);
+      folder.open = indexes.includes(editorIndex) || openCategories.has(category);
       const summary = document.createElement("summary");
       const categoryName = document.createElement("input"); categoryName.className = "category-name-input"; categoryName.value = category; categoryName.setAttribute("aria-label", `Category ${categoryIndex + 1} title`);
       categoryName.addEventListener("click", (event) => event.stopPropagation()); categoryName.addEventListener("keydown", (event) => event.stopPropagation());
-      let currentCategory = category;
-      categoryName.addEventListener("input", () => {
-        const nextCategory = categoryName.value;
-        editorDraft.questions.forEach((question) => { if (question.category === currentCategory) question.category = nextCategory; });
-        editorDraft.categories[categoryIndex] = nextCategory; currentCategory = nextCategory;
+      let nameBeforeEdit = category;
+      const rename = (name) => {
+        indexes.forEach((index) => { editorDraft.questions[index].category = name; });
+        editorDraft.categories[categoryIndex] = name; folder.dataset.category = name;
+      };
+      const nameIsAvailable = (name) => Boolean(name) && !editorDraft.categories.some((other, i) => i !== categoryIndex && other === name);
+      categoryName.addEventListener("focus", () => { nameBeforeEdit = editorDraft.categories[categoryIndex]; });
+      categoryName.addEventListener("input", () => { const name = categoryName.value.trim(); if (nameIsAvailable(name)) rename(name); });
+      categoryName.addEventListener("change", () => {
+        if (nameIsAvailable(categoryName.value.trim())) return;
+        rename(nameBeforeEdit); categoryName.value = nameBeforeEdit;
+        setEditorStatus("Category names must be unique and not blank.", true); toast("Category names must be unique and not blank.");
       });
-      const count = document.createElement("small"); count.textContent = "4 questions"; summary.append(categoryName, count); folder.append(summary);
+      const count = document.createElement("small"); count.textContent = plural(indexes.length, "question"); summary.append(categoryName, count); folder.append(summary);
       const questions = document.createElement("div"); questions.className = "editor-category-questions";
       indexes.forEach((index, questionIndex) => {
-        const q = editorDraft.questions[index]; const button = document.createElement("button"); button.type = "button"; button.className = "editor-question";
+        const q = editorDraft.questions[index]; const row = document.createElement("div"); row.className = "editor-question-row";
+        const button = document.createElement("button"); button.type = "button"; button.className = "editor-question";
         button.classList.toggle("selected", index === editorIndex); button.innerHTML = `<span>Question ${questionIndex + 1}</span><small>${escapeHtml(q.points)}</small>`;
-        button.addEventListener("click", () => { syncEditorQuestion(); editorIndex = index; renderEditorList(); loadEditorQuestion(); }); questions.append(button);
+        button.addEventListener("click", () => { syncEditorQuestion(); editorIndex = index; renderEditorList(); loadEditorQuestion(); });
+        const remove = makeEditorButton("editor-remove", "×", `Remove question ${questionIndex + 1} from ${editorDraft.categories[categoryIndex]}`, () => removeQuestion(index));
+        remove.disabled = indexes.length <= LIMITS.questions.min;
+        row.append(button, remove); questions.append(row);
       });
+      const actions = document.createElement("div"); actions.className = "editor-category-actions";
+      const add = makeEditorButton("editor-action", "+ Add question", `Add a question (maximum ${LIMITS.questions.max} per category)`, () => addQuestion(categoryIndex));
+      add.disabled = indexes.length >= LIMITS.questions.max;
+      const removeFolder = makeEditorButton("editor-action danger", "Remove category", "Remove this category and its questions", () => removeCategory(categoryIndex));
+      removeFolder.disabled = editorDraft.categories.length <= LIMITS.categories.min;
+      actions.append(add, removeFolder); questions.append(actions);
       folder.append(questions); return folder;
     }));
+    const total = editorDraft.categories.length;
+    const addFolder = makeEditorButton("editor-action add-category", `+ Add category (${total}/${LIMITS.categories.max})`, `Add a category (maximum ${LIMITS.categories.max})`, addCategory);
+    addFolder.disabled = total >= LIMITS.categories.max;
+    list.append(addFolder); list.scrollTop = scrollTop;
+  }
+
+  function makeBlankQuestion(category, number) {
+    return { category, points: `Question ${number}`, youtube: "", start: "0:00", stop: "0:10", revealStart: "0:10", question: "Listen to the music clip.", answer: "", song: "", artist: "", answerPlaybackDuration: 8, hiddenVideo: false };
+  }
+
+  function selectEditorQuestion(index) { editorIndex = index; renderEditorList(); loadEditorQuestion(); }
+
+  function addQuestion(categoryIndex) {
+    syncEditorQuestion();
+    const category = editorDraft.categories[categoryIndex], indexes = categoryIndexes(editorDraft, category);
+    if (indexes.length >= LIMITS.questions.max) return;
+    const position = indexes.length ? indexes[indexes.length - 1] + 1 : editorDraft.questions.length;
+    editorDraft.questions.splice(position, 0, makeBlankQuestion(category, indexes.length + 1));
+    selectEditorQuestion(position);
+  }
+
+  function removeQuestion(index) {
+    syncEditorQuestion();
+    const { category, points } = editorDraft.questions[index];
+    if (categoryIndexes(editorDraft, category).length <= LIMITS.questions.min) return;
+    if (!window.confirm(`Remove "${points}" from ${category}?`)) return;
+    editorDraft.questions.splice(index, 1);
+    let next = editorIndex;
+    if (index < editorIndex) next -= 1;
+    else if (index === editorIndex) {
+      const remaining = categoryIndexes(editorDraft, category);
+      next = remaining.find((item) => item >= index) ?? remaining[remaining.length - 1];
+    }
+    selectEditorQuestion(next);
+  }
+
+  function addCategory() {
+    syncEditorQuestion();
+    if (editorDraft.categories.length >= LIMITS.categories.max) return;
+    let number = editorDraft.categories.length + 1;
+    while (editorDraft.categories.includes(`Category ${number}`)) number += 1;
+    const category = `Category ${number}`;
+    editorDraft.categories.push(category); editorDraft.questions.push(makeBlankQuestion(category, 1));
+    selectEditorQuestion(editorDraft.questions.length - 1);
+  }
+
+  function removeCategory(categoryIndex) {
+    syncEditorQuestion();
+    if (editorDraft.categories.length <= LIMITS.categories.min) return;
+    const category = editorDraft.categories[categoryIndex], selected = editorDraft.questions[editorIndex];
+    if (!window.confirm(`Remove the category "${category}" and its ${plural(categoryIndexes(editorDraft, category).length, "question")}?`)) return;
+    editorDraft.categories.splice(categoryIndex, 1);
+    editorDraft.questions = editorDraft.questions.filter((q) => q.category !== category);
+    selectEditorQuestion(Math.max(0, editorDraft.questions.indexOf(selected)));
   }
 
   function escapeHtml(value) { const node = document.createElement("span"); node.textContent = String(value); return node.innerHTML; }
 
+  function reportDraftProblem(prefix) {
+    const problem = findQuizProblem(editorDraft); if (!problem) return false;
+    if (problem.index !== null) selectEditorQuestion(problem.index);
+    setEditorStatus(`${prefix}: ${problem.message}`, true); toast(`${prefix}: ${problem.message}`); return true;
+  }
+
   function saveEditor(event) {
-    event.preventDefault(); syncEditorQuestion(); editorDraft.categories = [...new Set(editorDraft.questions.map((q) => String(q.category).trim()))].filter(Boolean);
-    const error = validateQuiz(editorDraft); if (error) { $("editorStatus").textContent = error; $("editorStatus").classList.add("error"); return; }
+    event.preventDefault(); syncEditorQuestion();
+    if (reportDraftProblem("Not saved")) return;
     quiz = normalizeQuiz(editorDraft); localStorage.setItem(STORAGE.quiz, JSON.stringify(quiz));
     game.completed = []; game.signature = quizSignature(); saveGame(); destroyEditorPlayer(); render(); showView("board"); toast("Quiz saved. Completed questions were cleared.");
   }
@@ -509,7 +628,8 @@
   }
 
   function exportQuiz() {
-    syncEditorQuestion(); editorDraft.title = $("editorTitle").value; editorDraft.categories = [...new Set(editorDraft.questions.map((q) => q.category))];
+    syncEditorQuestion();
+    if (reportDraftProblem("Not exported")) return;
     const blob = new Blob([JSON.stringify(editorDraft, null, 2)], { type: "application/json" }); const link = document.createElement("a");
     link.href = URL.createObjectURL(blob); link.download = `${editorDraft.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "music-quiz"}.json`; link.click(); URL.revokeObjectURL(link.href);
   }
@@ -550,6 +670,7 @@
       }
     }
     game = loadGame(); render(); showView("board");
+    if (storedQuizProblem) toast(`The quiz saved in this browser is invalid and was not loaded. ${storedQuizProblem}`);
   }
 
   initialize();

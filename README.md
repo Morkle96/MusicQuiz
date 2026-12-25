@@ -52,7 +52,7 @@ Paste normal `youtube.com/watch`, `youtu.be`, `youtube.com/shorts`, or `youtube.
 
 Clip start, clip stop, and reveal start can be seconds (`83.5`) or readable `MM:SS` timestamps (`"1:23.5"`). For a twelve-second clip, use start `0:00` and stop `0:12` (not `12:00`, which means twelve minutes). The app checks the player's current playback time about every 75 ms and pauses at the cutoff, avoiding timer drift caused by buffering. Revealing the answer starts playback at `revealStart` for `answerPlaybackDuration` seconds.
 
-The quiz layout is fixed at five categories with four questions in each category. The editor sidebar shows each category as a collapsible folder containing Question 1–4. Edit a category title directly in its folder heading; the new title is applied to all four questions. The legacy `points` field is used as the editable quiz title shown on its board tile; question difficulty is determined by its fixed position and cannot be edited. Actual team scoring is always selected separately from 0 to 5 after revealing an answer.
+A quiz can have 1–6 categories with 1–8 questions each, and every category can have a different number of questions. The editor sidebar shows each category as a collapsible folder. Use **+ Add category**, **+ Add question**, **×**, and **Remove category** to change the shape; the buttons are disabled at the limits. Edit a category title directly in its folder heading; the new title is applied to all of its questions, and titles must be unique. The legacy `points` field is used as the editable quiz title shown on its board tile; question difficulty is determined by its position in the category. Actual team scoring is always selected separately from 0 to 5 after revealing an answer.
 
 Enable **Hidden video** on any question where the picture could reveal the answer. It defaults to enabled for the initial **Who's Singing?** questions. A custom music splash screen covers the video while the quiz controls remain available, then fades away when **Reveal answer** is pressed.
 
@@ -66,7 +66,7 @@ Pasting a valid YouTube URL in the editor automatically loads its metadata and a
 
 ## Import and export
 
-In the editor, **Export quiz** downloads the current draft as JSON. **Import quiz** validates a previously exported JSON file and loads it into the editor; review it and press **Save quiz** to apply it. Imports require a title, one or more questions, valid categories and points, valid timestamps with stop after start, and valid YouTube URLs when supplied.
+In the editor, **Export quiz** downloads the current draft as JSON. **Import quiz** validates a previously exported JSON file and loads it into the editor; review it and press **Save quiz** to apply it. Saving, exporting, importing, and loading all require a title, 1–6 uniquely named categories with 1–8 questions each, a tile title for every question, valid timestamps with stop after start, and valid YouTube URLs when supplied. Quizzes made with the earlier 5×4 layout load unchanged.
 
 ### Bundled quiz library
 
