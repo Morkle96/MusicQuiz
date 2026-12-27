@@ -256,7 +256,7 @@
     const q = quiz.questions[index]; const { start, stop } = questionTimes(q); updateClipProgress(start, start, stop);
     const questionNumber = quiz.questions.filter((item, itemIndex) => item.category === q.category && itemIndex <= index).length;
     $("questionCategory").textContent = q.category; $("questionPoints").textContent = q.points || `Question ${questionNumber}`;
-    $("questionPrompt").textContent = q.question || "Listen to the music clip.";
+    $("questionPrompt").textContent = q.question || "Listen to the music clip."; $("readyQuestion").textContent = $("questionPrompt").textContent;
     $("questionInstruction").textContent = q.category === "First Words" ? "Listen to the intro, then guess the first words sung." : q.category === "Finish the Lyrics" ? "Continue the lyric after the clip stops." : "Listen carefully and give your answer.";
     $("clipRange").textContent = Number.isFinite(start) && Number.isFinite(stop) ? `Clip ${formatTimestamp(start)} → ${formatTimestamp(stop)} · Reveal from ${formatTimestamp(questionTimes(q).revealStart)}` : "Timestamps need attention";
     $("answerLabel").textContent = q.category === "First Words" ? "First words" : "Answer";

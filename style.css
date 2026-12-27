@@ -80,6 +80,7 @@ kbd { min-width: 25px; border: 1px solid var(--line); border-bottom-width: 2px; 
 .equalizer i:nth-child(5) { height: 16px; animation-delay: -.4s; }
 .ready-splash { position: absolute; z-index: 11; inset: 0; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 28px 28px 70px; background: radial-gradient(circle at 50% 44%, #1d2e4b 0, #0d1526 44%, #05080f 100%); text-align: center; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .32s ease, visibility .32s ease; }
 .awaiting-play .ready-splash { opacity: 1; visibility: visible; pointer-events: auto; }
+.ready-question { max-width: 1050px; margin: 0 0 clamp(8px, 2vw, 28px); font-size: clamp(1.1rem, 3.2vw, 3.2rem); font-weight: 900; line-height: 1.12; overflow-wrap: anywhere; }
 .ready-splash strong { font-size: clamp(2rem, 4.5vw, 4.5rem); letter-spacing: .08em; text-transform: uppercase; }
 .ready-splash > span { color: var(--muted); font-size: clamp(.85rem, 1.5vw, 1.05rem); }
 .ready-disc { display: grid; place-items: center; width: clamp(100px, 12vw, 154px); aspect-ratio: 1; margin-bottom: 8px; border: 1px solid #53637f; border-radius: 50%; padding: 0; background: repeating-radial-gradient(circle, #18243a 0 8px, #10192a 9px 12px); color: inherit; box-shadow: 0 18px 46px rgba(0, 0, 0, .4); cursor: pointer; animation: readyPulse 1.8s ease-in-out infinite; }
